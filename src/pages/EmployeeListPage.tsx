@@ -221,13 +221,20 @@ export const EmployeeListPage: React.FC = () => {
                           >
                             {emp.name ? emp.name[0].toUpperCase() : 'E'}
                           </span>
-                          <span
-                            className={`text-xs font-semibold ${
-                              emp.isAccessGranted ? 'text-slate-800' : 'text-slate-400'
-                            }`}
-                          >
-                            {emp.name}
-                          </span>
+                          <div className="min-w-0">
+                            <span
+                              className={`block text-xs font-semibold ${
+                                emp.isAccessGranted ? 'text-slate-800' : 'text-slate-400'
+                              }`}
+                            >
+                              {emp.name}
+                            </span>
+                            {emp.groupName && (
+                              <span className="block text-[10px] text-slate-400 truncate">
+                                {emp.groupName}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </td>
                       <td className="py-3 px-3 text-xs text-slate-600">{emp.email}</td>

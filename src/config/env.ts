@@ -43,6 +43,9 @@ export const env = {
     systemTagline: raw.VITE_SYSTEM_TAGLINE ?? 'Real Estate Management System',
     logoPath: raw.VITE_LOGO_PATH ?? '/assets/logo.png',
   },
+  collections: {
+    users: (raw.VITE_USERS_COLLECTION ?? '').trim() || 'Oasis_users',
+  },
   employeeGroups: parseList(raw.VITE_EMPLOYEE_GROUPS),
   defaults: {
     bookingAmount: raw.VITE_DEFAULT_BOOKING_AMOUNT ?? '51000',

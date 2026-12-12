@@ -17,18 +17,16 @@ import type { UserModel } from '../types/models';
 import { userFromMap, userToMap } from './mappers';
 import { notificationService } from './notificationService';
 
-const SESSION_KEY = `session_user_${env.firebase.projectId || 'default'}`;
+const USERS_COLLECTION = env.collections.users;
+const SESSION_KEY = `session_user_${env.firebase.projectId || 'default'}_${USERS_COLLECTION}`;
 
-function filterScopedEmployees(users: UserModel[]): UserModel[] {
-  const allowedMaps = env.maps.ids;
-  if (allowedMaps.length === 0) return users;
-  const mapSet = new Set(allowedMaps);
-  const company = env.branding.companyName.trim().toLowerCase();
-  return users.filter(
-    (u) =>
-      u.assignedSiteIds.some((id) => mapSet.has(id)) ||
-      (Boolean(u.companyName) && u.companyName!.trim().toLowerCase() === company),
-  );
+function isManageableEmployee(user: UserModel): boolean {
+  const role = user.role.trim().toLowerCase();
+  return role === '' || role === 'employee' || role === 'accountant';
+}
+
+function sortEmployeesNewestFirst(users: UserModel[]): UserModel[] {
+  return [...users].sort((a, b) => b.createdDate.getTime() - a.createdDate.getTime());
 }
 
 export interface SiteSummary {
@@ -76,7 +74,7 @@ class AuthService {
     if (!cached || !cached.uid) return null;
 
     try {
-      const snap = await getDoc(doc(db, 'users', cached.uid));
+      const snap = await getDoc(doc(db, USERS_COLLECTION, cached.uid));
       if (!snap.exists()) {
         this.clearSession();
         return null;
@@ -105,13 +103,13 @@ class AuthService {
 
     try {
       const q = query(
-        collection(db, 'users'),
+        collection(db, USERS_COLLECTION),
         where('email', '==', adminEmail),
         limit(1),
       );
       const snap = await getDocs(q);
       if (snap.empty) {
-        const ref = doc(collection(db, 'users'));
+        const ref = doc(collection(db, USERS_COLLECTION));
         await setDoc(ref, {
           uid: ref.id,
           email: adminEmail,
@@ -131,7 +129,7 @@ class AuthService {
 
   async signIn(email: string, password: string): Promise<UserModel> {
     const q = query(
-      collection(db, 'users'),
+      collection(db, USERS_COLLECTION),
       where('email', '==', email.trim()),
       where('password', '==', password.trim()),
       limit(1),
@@ -162,18 +160,18 @@ class AuthService {
     password: string;
   }): Promise<UserModel> {
     const existing = await getDocs(
-      query(collection(db, 'users'), where('email', '==', params.email.trim()), limit(1)),
+      query(collection(db, USERS_COLLECTION), where('email', '==', params.email.trim()), limit(1)),
     );
     if (!existing.empty) {
       throw new Error('Email already registered.');
     }
 
-    const ref = doc(collection(db, 'users'));
+    const ref = doc(collection(db, USERS_COLLECTION));
     const user: UserModel = {
       uid: ref.id,
       email: params.email.trim(),
       name: params.name.trim(),
-      groupName: params.groupName,
+      groupName: params.groupName.trim(),
       password: params.password.trim(),
       role: 'employee',
       createdDate: new Date(),
@@ -187,15 +185,15 @@ class AuthService {
   }
 
   async setEmployeeAccess(uid: string, granted: boolean): Promise<void> {
-    await updateDoc(doc(db, 'users', uid), { isAccessGranted: granted });
+    await updateDoc(doc(db, USERS_COLLECTION, uid), { isAccessGranted: granted });
   }
 
   async setEmployeeRole(uid: string, role: string): Promise<void> {
-    await updateDoc(doc(db, 'users', uid), { role });
+    await updateDoc(doc(db, USERS_COLLECTION, uid), { role });
   }
 
   async setAssignedSites(uid: string, siteIds: string[]): Promise<void> {
-    await updateDoc(doc(db, 'users', uid), { assignedSiteIds: siteIds });
+    await updateDoc(doc(db, USERS_COLLECTION, uid), { assignedSiteIds: siteIds });
   }
 
   subscribeSites(cb: (sites: SiteSummary[]) => void, onError?: (err: Error) => void): () => void {
@@ -250,25 +248,29 @@ class AuthService {
   }
 
   subscribeEmployees(cb: (users: UserModel[]) => void, onError?: (err: Error) => void): () => void {
-    const q = query(collection(db, 'users'), where('role', '==', 'employee'));
+    const q = query(collection(db, USERS_COLLECTION));
     return onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => userFromMap(d.data(), d.id));
-        cb(filterScopedEmployees(list));
+        const list = snap.docs
+          .map((d) => userFromMap(d.data(), d.id))
+          .filter(isManageableEmployee);
+        cb(sortEmployeesNewestFirst(list));
       },
       (err) => onError?.(err),
     );
   }
 
   async getEmployeesOnce(): Promise<UserModel[]> {
-    const snap = await getDocs(query(collection(db, 'users'), where('role', '==', 'employee')));
-    const list = snap.docs.map((d) => userFromMap(d.data(), d.id));
-    return filterScopedEmployees(list);
+    const snap = await getDocs(query(collection(db, USERS_COLLECTION)));
+    const list = snap.docs
+      .map((d) => userFromMap(d.data(), d.id))
+      .filter(isManageableEmployee);
+    return sortEmployeesNewestFirst(list);
   }
 
   async deleteEmployee(uid: string): Promise<void> {
-    await deleteDoc(doc(db, 'users', uid));
+    await deleteDoc(doc(db, USERS_COLLECTION, uid));
   }
 }
 

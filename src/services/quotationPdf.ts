@@ -1,25 +1,58 @@
 import { jsPDF } from 'jspdf';
 import { env } from '../config/env';
-import type { QuotationModel } from '../types/models';
+import {
+  type QuotationModel,
+  getQuotationAdminTotal,
+  getQuotationDownPaymentPercent,
+  getQuotationFinalTotal,
+  getQuotationStampRegDscTotal,
+} from '../types/models';
 import { formatDateMedium, formatNum0, formatNum2 } from '../utils/formatters';
 
 function fmtRs(val: number): string {
   return `Rs. ${formatNum0(val)}`;
 }
 
-async function loadLogoBase64(): Promise<string | null> {
+interface LoadedLogo {
+  dataUrl: string;
+  format: 'PNG' | 'JPEG';
+  width: number;
+  height: number;
+}
+
+async function loadLogo(): Promise<LoadedLogo | null> {
   try {
     const res = await fetch(env.branding.logoPath);
     if (!res.ok) return null;
     const blob = await res.blob();
     if (!blob.type.startsWith('image/')) return null;
-    return await new Promise<string | null>((resolve) => {
+
+    const dataUrl = await new Promise<string | null>((resolve) => {
       const reader = new FileReader();
       reader.onloadend = () =>
         resolve(typeof reader.result === 'string' ? reader.result : null);
       reader.onerror = () => resolve(null);
       reader.readAsDataURL(blob);
     });
+    if (!dataUrl) return null;
+
+    const dims = await new Promise<{ width: number; height: number }>((resolve) => {
+      const img = new Image();
+      img.onload = () =>
+        resolve({
+          width: img.naturalWidth || 1,
+          height: img.naturalHeight || 1,
+        });
+      img.onerror = () => resolve({ width: 1, height: 1 });
+      img.src = dataUrl;
+    });
+
+    return {
+      dataUrl,
+      format: dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG',
+      width: dims.width,
+      height: dims.height,
+    };
   } catch {
     return null;
   }
@@ -31,184 +64,221 @@ export async function downloadQuotationPdf(q: QuotationModel): Promise<void> {
   const margin = 28;
   const contentW = pageW - margin * 2;
 
-  const primary: [number, number, number] = [21, 101, 192]; // #1565C0
-  const accent: [number, number, number] = [13, 71, 161]; // #0D47A1
-  const lightBlue: [number, number, number] = [227, 242, 253]; // #E3F2FD
-  const lightGrey: [number, number, number] = [248, 249, 250];
+  const primaryBlue: [number, number, number] = [21, 101, 192]; // #1565C0
+  const deepNavy: [number, number, number] = [13, 59, 142]; // #0D3B8E
+  const softBlueCard: [number, number, number] = [238, 245, 253]; // #EEF5FD
+  const softBlueRow: [number, number, number] = [232, 241, 252]; // #E8F1FC
+  const softSlateCard: [number, number, number] = [242, 246, 251]; // #F2F6FB
+  const borderBlue: [number, number, number] = [210, 224, 242];
+  const goldAccent: [number, number, number] = [181, 148, 91]; // #B5945B
   const green: [number, number, number] = [46, 125, 50]; // #2E7D32
-  const lightGreen: [number, number, number] = [232, 245, 233];
-  const amberDark: [number, number, number] = [245, 127, 23];
-  const lightAmber: [number, number, number] = [255, 248, 225];
-  const borderCol: [number, number, number] = [187, 222, 251];
+  const lightGreen: [number, number, number] = [238, 248, 239]; // #EEF8EF
+  const borderGreen: [number, number, number] = [183, 223, 186];
+  const orange: [number, number, number] = [245, 124, 0]; // #F57C00
+  const lightOrange: [number, number, number] = [255, 248, 235]; // #FFF8EB
+  const borderOrange: [number, number, number] = [255, 224, 178];
+  const darkText: [number, number, number] = [15, 23, 42];
+  const mutedText: [number, number, number] = [100, 116, 139];
 
-  let y = 24;
+  const stampRegDscTotal = getQuotationStampRegDscTotal(q);
+  const adminTotal = getQuotationAdminTotal(q);
+  const finalTotal = getQuotationFinalTotal(q);
+  const downPct = getQuotationDownPaymentPercent(q);
 
-  // ── HEADER ──
-  doc.setFillColor(...primary);
-  doc.roundedRect(margin, y, contentW, 68, 8, 8, 'F');
-
-  const logoData = await loadLogoBase64();
-  let titleX = margin + 16;
-  if (logoData) {
+  // ── WHITE HEADER + GOLD ACCENT LINE ──
+  const logo = await loadLogo();
+  let titleX = margin;
+  if (logo) {
     try {
-      const format = logoData.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-      doc.addImage(logoData, format, margin + 14, y + 8, 52, 52);
-      titleX = margin + 76;
+      const maxW = 58;
+      const maxH = 52;
+      const ratio = Math.min(maxW / logo.width, maxH / logo.height);
+      const drawW = logo.width * ratio;
+      const drawH = logo.height * ratio;
+      const logoX = margin + (maxW - drawW) / 2;
+      const logoY = 20 + (maxH - drawH) / 2;
+      doc.addImage(logo.dataUrl, logo.format, logoX, logoY, drawW, drawH);
+
+      doc.setDrawColor(215, 222, 232);
+      doc.setLineWidth(0.8);
+      doc.line(margin + 66, 22, margin + 66, 74);
+      titleX = margin + 78;
     } catch {
-      // fallback without logo
+      titleX = margin;
     }
   }
 
-  doc.setTextColor(255, 255, 255);
+  doc.setTextColor(...goldAccent);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
+  doc.setFontSize(7.5);
+  doc.text('PLOT PRICE QUOTATION', titleX, 39);
+
+  doc.setTextColor(...deepNavy);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(20);
   doc.text(
-    q.projectName ? q.projectName.toUpperCase() : 'REAL ESTATE',
+    (q.projectName || env.branding.companyName || 'OASIS GROUP').toUpperCase(),
     titleX,
-    y + 30,
+    62,
   );
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text('Real Estate Quotation', titleX, y + 46);
 
-  // Right badge
-  doc.setFillColor(255, 255, 255);
-  doc.roundedRect(pageW - margin - 108, y + 12, 92, 20, 10, 10, 'F');
-  doc.setTextColor(...primary);
+  // Top-right Quotation meta
+  doc.setTextColor(51, 65, 85);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.text('QUOTATION', pageW - margin - 62, y + 26, { align: 'center' });
+  doc.setFontSize(11);
+  doc.text('Q U O T A T I O N', pageW - margin, 32, { align: 'right' });
 
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.text(
-    `Date: ${formatDateMedium(q.quotationDate)}`,
-    pageW - margin - 16,
-    y + 46,
-    { align: 'right' },
-  );
-  if (q.id) {
-    doc.setFontSize(7.5);
-    doc.text(
-      `Ref: ${q.id.slice(0, 8).toUpperCase()}`,
-      pageW - margin - 16,
-      y + 58,
-      { align: 'right' },
-    );
-  }
-
-  y += 80;
-
-  // ── CUSTOMER + PROJECT BOXES ──
-  const halfW = (contentW - 10) / 2;
-
-  // Left: Customer Details
-  doc.setFillColor(...lightBlue);
-  doc.setDrawColor(...borderCol);
-  doc.roundedRect(margin, y, halfW, 92, 6, 6, 'FD');
-  doc.setFillColor(...primary);
-  doc.roundedRect(margin, y, halfW, 20, 6, 6, 'F');
-  doc.rect(margin, y + 12, halfW, 8, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('Customer Details', margin + 8, y + 13);
-
-  const drawKv = (x: number, w: number, rowY: number, k: string, v: string) => {
+  const metaLabelX = pageW - margin - 110;
+  const drawHeaderMeta = (rowY: number, label: string, val: string) => {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(90, 90, 90);
-    doc.text(`${k}:`, x + 8, rowY);
-    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(7.5);
+    doc.setTextColor(...mutedText);
+    doc.text(label, metaLabelX, rowY);
     doc.setFont('helvetica', 'bold');
-    const clipped = doc.splitTextToSize(v || '—', w - 80);
-    doc.text(clipped[0] ?? '—', x + w - 8, rowY, { align: 'right' });
+    doc.setFontSize(8);
+    doc.setTextColor(...darkText);
+    doc.text(val, pageW - margin, rowY, { align: 'right' });
   };
 
-  drawKv(margin, halfW, y + 36, 'Name', q.customerName);
-  drawKv(margin, halfW, y + 54, 'Mobile', q.mobileNumber);
-  drawKv(margin, halfW, y + 72, 'Address', q.address);
+  drawHeaderMeta(48, 'DATE', formatDateMedium(q.quotationDate));
+  drawHeaderMeta(60, 'REF NO.', q.id ? q.id.slice(0, 8).toUpperCase() : 'DRAFT');
+  drawHeaderMeta(72, 'PLOT NO.', q.plotNumber || '—');
 
-  // Right: Project Details
-  const rightX = margin + halfW + 10;
-  doc.setFillColor(...lightGrey);
-  doc.setDrawColor(...borderCol);
-  doc.roundedRect(rightX, y, halfW, 92, 6, 6, 'FD');
-  doc.setFillColor(...accent);
-  doc.roundedRect(rightX, y, halfW, 20, 6, 6, 'F');
-  doc.rect(rightX, y + 12, halfW, 8, 'F');
+  // Gold horizontal line
+  doc.setDrawColor(...goldAccent);
+  doc.setLineWidth(1.1);
+  doc.line(margin, 86, pageW - margin, 86);
+  doc.setLineWidth(0.5);
+
+  // ── CUSTOMER DETAILS + PROJECT DETAILS CARDS ──
+  const cardsY = 100;
+  const cardGap = 14;
+  const halfW = (contentW - cardGap) / 2;
+  const cardH = 132;
+  const rightCardX = margin + halfW + cardGap;
+
+  // Left: CUSTOMER DETAILS
+  doc.setFillColor(...softBlueCard);
+  doc.setDrawColor(...borderBlue);
+  doc.roundedRect(margin, cardsY, halfW, cardH, 6, 6, 'FD');
+  doc.setFillColor(...primaryBlue);
+  doc.roundedRect(margin, cardsY, halfW, 24, 6, 6, 'F');
+  doc.rect(margin, cardsY + 14, halfW, 10, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('Project Details', rightX + 8, y + 13);
+  doc.setFontSize(9);
+  doc.text('CUSTOMER DETAILS', margin + 12, cardsY + 15.5);
 
-  drawKv(rightX, halfW, y + 34, 'Project', q.projectName);
-  drawKv(rightX, halfW, y + 48, 'Plot No.', q.plotNumber);
-  drawKv(rightX, halfW, y + 62, 'Plot Size', `${formatNum2(q.plotSize)} sq ft`);
-  drawKv(rightX, halfW, y + 76, 'Rate', `${fmtRs(q.ratePerSqFt)} / sq ft`);
-  drawKv(rightX, halfW, y + 88, 'Prepared by', q.createdByName);
+  const drawCardKv = (x: number, w: number, rowY: number, label: string, val: string) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...mutedText);
+    doc.text(`${label}:`, x + 12, rowY);
 
-  y += 106;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(...darkText);
+    const lines = doc.splitTextToSize(val || '—', w - 90);
+    doc.text(lines[0] ?? '—', x + w - 12, rowY, { align: 'right' });
+  };
 
-  // ── TWO-COLUMN TABLES ──
-  const leftColW = contentW * 0.56;
-  const rightColX = margin + leftColW + 10;
-  const rightColW = contentW - leftColW - 10;
+  drawCardKv(margin, halfW, cardsY + 42, 'Name', q.customerName);
+  drawCardKv(margin, halfW, cardsY + 62, 'Mobile', q.mobileNumber);
+  drawCardKv(margin, halfW, cardsY + 82, 'Email', q.customerEmail ?? '');
+  drawCardKv(margin, halfW, cardsY + 102, 'Address', q.address);
 
-  let leftY = y;
+  // Right: PROJECT DETAILS
+  doc.setFillColor(...softSlateCard);
+  doc.setDrawColor(...borderBlue);
+  doc.roundedRect(rightCardX, cardsY, halfW, cardH, 6, 6, 'FD');
+  doc.setFillColor(...deepNavy);
+  doc.roundedRect(rightCardX, cardsY, halfW, 24, 6, 6, 'F');
+  doc.rect(rightCardX, cardsY + 14, halfW, 10, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('PROJECT DETAILS', rightCardX + 12, cardsY + 15.5);
+
+  drawCardKv(rightCardX, halfW, cardsY + 39, 'Project', q.projectName);
+  drawCardKv(rightCardX, halfW, cardsY + 53, 'Plot No.', q.plotNumber);
+  drawCardKv(rightCardX, halfW, cardsY + 67, 'Plot Size', `${formatNum2(q.plotSize)} sq ft`);
+  drawCardKv(rightCardX, halfW, cardsY + 81, 'Dimensions', q.dimensions || '—');
+  drawCardKv(rightCardX, halfW, cardsY + 95, 'Facing', q.facing || '—');
+  drawCardKv(rightCardX, halfW, cardsY + 109, 'Rate', `${fmtRs(q.ratePerSqFt)} / sq ft`);
+  drawCardKv(rightCardX, halfW, cardsY + 123, 'Prepared by', q.createdByName);
+
+  // ── TWO-COLUMN TABLES & SUMMARY CARDS ──
+  const bodyY = cardsY + cardH + 16; // 248
+  const colGap = 14;
+  const leftColW = contentW * 0.525;
+  const rightColX = margin + leftColW + colGap;
+  const rightColW = contentW - leftColW - colGap;
+
+  let leftY = bodyY;
   const drawTableSection = (
     title: string,
     rows: Array<{ label: string; value: string; isTotal?: boolean; alt?: boolean; sub?: string }>,
   ) => {
-    doc.setFillColor(...primary);
-    doc.roundedRect(margin, leftY, leftColW, 18, 4, 4, 'F');
+    // Section Pill Header
+    doc.setFillColor(...primaryBlue);
+    doc.roundedRect(margin, leftY, leftColW, 19, 4, 4, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
-    doc.text(title, margin + 8, leftY + 12);
+    doc.text(title.toUpperCase(), margin + 10, leftY + 12.5);
     leftY += 22;
 
-    // Header row
-    doc.setFillColor(...primary);
-    doc.rect(margin, leftY, leftColW, 16, 'F');
+    // Column Header Row
+    doc.setFillColor(...primaryBlue);
+    doc.rect(margin, leftY, leftColW, 19, 'F');
     doc.setTextColor(255, 255, 255);
-    doc.setFontSize(8);
-    doc.text('Description', margin + 8, leftY + 11);
-    doc.text('Amount', margin + leftColW - 8, leftY + 11, { align: 'right' });
-    leftY += 16;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.text('DESCRIPTION', margin + 10, leftY + 12);
+    doc.text('AMOUNT', margin + leftColW - 10, leftY + 12, { align: 'right' });
+    leftY += 19;
 
     for (const r of rows) {
-      const rowH = r.sub ? 24 : 18;
+      const rowH = r.sub ? 28 : r.isTotal ? 23 : 21;
       if (r.isTotal) {
-        doc.setFillColor(...accent);
+        doc.setFillColor(...deepNavy);
         doc.rect(margin, leftY, leftColW, rowH, 'F');
         doc.setTextColor(255, 255, 255);
         doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.text(r.label, margin + 10, leftY + 14.5);
+        doc.text(r.value, margin + leftColW - 10, leftY + 14.5, { align: 'right' });
       } else {
+        doc.setDrawColor(...borderBlue);
         if (r.alt) {
-          doc.setFillColor(...lightBlue);
+          doc.setFillColor(...softBlueRow);
         } else {
           doc.setFillColor(255, 255, 255);
         }
         doc.rect(margin, leftY, leftColW, rowH, 'FD');
-        doc.setTextColor(15, 23, 42);
+
+        doc.setTextColor(...darkText);
+        doc.setFont('helvetica', r.sub ? 'bold' : 'normal');
+        doc.setFontSize(8);
+        doc.text(r.label, margin + 10, leftY + (r.sub ? 11.5 : 13.5));
+
+        if (r.sub) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.5);
+          doc.setTextColor(...mutedText);
+          doc.text(r.sub, margin + 10, leftY + 21.5);
+        }
+
+        doc.setTextColor(...darkText);
         doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.text(r.value, margin + leftColW - 10, leftY + (r.sub ? 15.5 : 13.5), {
+          align: 'right',
+        });
       }
-      doc.setFontSize(8);
-      doc.text(r.label, margin + 8, leftY + 11);
-      if (r.sub) {
-        doc.setFontSize(6.5);
-        doc.setTextColor(100, 116, 139);
-        doc.text(r.sub, margin + 8, leftY + 20);
-        doc.setTextColor(15, 23, 42);
-      }
-      doc.setFontSize(8.5);
-      doc.setFont('helvetica', r.isTotal ? 'bold' : 'normal');
-      doc.text(r.value, margin + leftColW - 8, leftY + 12, { align: 'right' });
       leftY += rowH;
     }
-    leftY += 12;
+    leftY += 14;
   };
 
   drawTableSection('1. Plot Amount', [
@@ -218,7 +288,7 @@ export async function downloadQuotationPdf(q: QuotationModel): Promise<void> {
       sub: `${formatNum2(q.plotSize)} sq ft x ${fmtRs(q.ratePerSqFt)}`,
     },
     { label: 'Booking Amount', value: fmtRs(q.bookingAmount), alt: true },
-    { label: 'Down Payment', value: fmtRs(q.downPayment) },
+    { label: `Down Payment (${downPct}%)`, value: fmtRs(q.downPayment) },
     { label: 'Loan Amount', value: fmtRs(q.loanAmount), alt: true },
   ]);
 
@@ -231,7 +301,7 @@ export async function downloadQuotationPdf(q: QuotationModel): Promise<void> {
     { label: 'DSC', value: fmtRs(q.dsc) },
     {
       label: 'Stamp + Reg + DSC Total',
-      value: fmtRs(q.stampDutyAmount + q.registrationAmount + q.dsc),
+      value: fmtRs(stampRegDscTotal),
       isTotal: true,
     },
   ]);
@@ -239,121 +309,125 @@ export async function downloadQuotationPdf(q: QuotationModel): Promise<void> {
   drawTableSection('3. Administrative Charges', [
     { label: 'Legal Fees', value: fmtRs(q.legalFees) },
     { label: 'Maintenance', value: fmtRs(q.maintenance), alt: true },
-    { label: 'Admin Total', value: fmtRs(q.adminTotal), isTotal: true },
+    { label: 'Admin Total', value: fmtRs(adminTotal), isTotal: true },
   ]);
 
-  // Right column cards
-  let rightY = y;
+  // Right Column Cards
+  let rightY = bodyY;
 
-  // Payment Summary
-  doc.setFillColor(...lightGreen);
-  doc.setDrawColor(165, 214, 167);
-  doc.roundedRect(rightColX, rightY, rightColW, 102, 6, 6, 'FD');
-  doc.setFillColor(...green);
-  doc.roundedRect(rightColX, rightY, rightColW, 20, 6, 6, 'F');
-  doc.rect(rightColX, rightY + 12, rightColW, 8, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('Payment Summary', rightColX + 8, rightY + 13);
+  const drawSummaryCard = (opts: {
+    title: string;
+    headerColor: [number, number, number];
+    bgColor: [number, number, number];
+    borderColor: [number, number, number];
+    rows: Array<[string, string]>;
+    footerLabel: string;
+    footerValue: string;
+  }) => {
+    const h = 114;
+    doc.setFillColor(...opts.bgColor);
+    doc.setDrawColor(...opts.borderColor);
+    doc.roundedRect(rightColX, rightY, rightColW, h, 6, 6, 'FD');
 
-  const summaryKv = (sy: number, lbl: string, val: string) => {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(71, 85, 105);
-    doc.text(lbl, rightColX + 8, sy);
+    doc.setFillColor(...opts.headerColor);
+    doc.roundedRect(rightColX, rightY, rightColW, 24, 6, 6, 'F');
+    doc.rect(rightColX, rightY + 14, rightColW, 10, 'F');
+    doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(15, 23, 42);
-    doc.text(val, rightColX + rightColW - 8, sy, { align: 'right' });
+    doc.setFontSize(9);
+    doc.text(opts.title.toUpperCase(), rightColX + 12, rightY + 15.5);
+
+    opts.rows.forEach(([lbl, val], idx) => {
+      const rowY = rightY + 41 + idx * 17;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(lbl, rightColX + 12, rowY);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...darkText);
+      doc.text(val, rightColX + rightColW - 12, rowY, { align: 'right' });
+    });
+
+    const footY = rightY + h - 26;
+    doc.setFillColor(...opts.headerColor);
+    doc.rect(rightColX, footY, rightColW, 16, 'F');
+    doc.roundedRect(rightColX, footY, rightColW, 26, 6, 6, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.text(opts.footerLabel, rightColX + 12, footY + 16.5);
+    doc.text(opts.footerValue, rightColX + rightColW - 12, footY + 16.5, { align: 'right' });
+
+    rightY += h + 14;
   };
 
-  summaryKv(rightY + 34, 'Plot Amount', fmtRs(q.totalPlotAmount));
-  summaryKv(
-    rightY + 50,
-    'Stamp + Reg + DSC',
-    fmtRs(q.stampDutyAmount + q.registrationAmount + q.dsc),
-  );
-  summaryKv(rightY + 66, 'Admin Charges', fmtRs(q.adminTotal));
-
-  doc.setFillColor(...green);
-  doc.rect(rightColX, rightY + 78, rightColW, 24, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('GRAND TOTAL', rightColX + 8, rightY + 93);
-  doc.text(fmtRs(q.finalTotalAmount), rightColX + rightColW - 8, rightY + 93, {
-    align: 'right',
+  drawSummaryCard({
+    title: 'Payment Summary',
+    headerColor: green,
+    bgColor: lightGreen,
+    borderColor: borderGreen,
+    rows: [
+      ['Plot Amount', fmtRs(q.totalPlotAmount)],
+      ['Stamp + Reg + DSC', fmtRs(stampRegDscTotal)],
+      ['Admin Charges', fmtRs(adminTotal)],
+    ],
+    footerLabel: 'GRAND TOTAL',
+    footerValue: fmtRs(finalTotal),
   });
 
-  rightY += 116;
-
-  // Loan Breakdown
-  doc.setFillColor(...lightAmber);
-  doc.setDrawColor(255, 224, 130);
-  doc.roundedRect(rightColX, rightY, rightColW, 102, 6, 6, 'FD');
-  doc.setFillColor(...amberDark);
-  doc.roundedRect(rightColX, rightY, rightColW, 20, 6, 6, 'F');
-  doc.rect(rightColX, rightY + 12, rightColW, 8, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('Loan Breakdown', rightColX + 8, rightY + 13);
-
-  summaryKv(rightY + 34, 'Total Plot Amount', fmtRs(q.totalPlotAmount));
-  summaryKv(rightY + 50, '- Booking Amount', fmtRs(q.bookingAmount));
-  summaryKv(rightY + 66, '- Down Payment', fmtRs(q.downPayment));
-
-  doc.setFillColor(...amberDark);
-  doc.rect(rightColX, rightY + 78, rightColW, 24, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('= Loan Amount', rightColX + 8, rightY + 93);
-  doc.text(fmtRs(q.loanAmount), rightColX + rightColW - 8, rightY + 93, {
-    align: 'right',
+  drawSummaryCard({
+    title: 'Loan Breakdown',
+    headerColor: orange,
+    bgColor: lightOrange,
+    borderColor: borderOrange,
+    rows: [
+      ['Total Plot Amount', fmtRs(q.totalPlotAmount)],
+      ['- Booking Amount', fmtRs(q.bookingAmount)],
+      [`- Down Payment (${downPct}%)`, fmtRs(q.downPayment)],
+    ],
+    footerLabel: '= Loan Amount',
+    footerValue: fmtRs(q.loanAmount),
   });
-
-  rightY += 116;
 
   // Terms & Notes
-  doc.setFillColor(...lightGrey);
-  doc.setDrawColor(...borderCol);
-  doc.roundedRect(rightColX, rightY, rightColW, 56, 5, 5, 'FD');
-  doc.setTextColor(...primary);
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(...borderBlue);
+  doc.roundedRect(rightColX, rightY, rightColW, 74, 6, 6, 'FD');
+  doc.setTextColor(...primaryBlue);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.text('Terms & Notes', rightColX + 8, rightY + 14);
-  doc.setTextColor(100, 116, 139);
+  doc.setFontSize(8.5);
+  doc.text('Terms & Notes', rightColX + 12, rightY + 16);
+  doc.setTextColor(...mutedText);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
-  doc.text('• Quotation valid for 30 days.', rightColX + 8, rightY + 28);
-  doc.text('• Prices subject to change.', rightColX + 8, rightY + 39);
-  doc.text('• All charges are in INR (Rs.).', rightColX + 8, rightY + 50);
+  doc.text('• Quotation valid for 30 days.', rightColX + 12, rightY + 32);
+  doc.text('• Prices subject to change.', rightColX + 12, rightY + 46);
+  doc.text('• All charges are in INR (Rs.).', rightColX + 12, rightY + 60);
 
-  // ── GRAND TOTAL BANNER ──
-  const bannerY = Math.max(leftY, rightY + 70) + 8;
-  doc.setFillColor(...accent);
-  doc.roundedRect(margin, bannerY, contentW, 34, 7, 7, 'F');
+  // ── FINAL TOTAL AMOUNT BANNER ──
+  const bannerY = Math.max(leftY, rightY + 86) + 12;
+  doc.setFillColor(...deepNavy);
+  doc.roundedRect(margin, bannerY, contentW, 42, 8, 8, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.text('FINAL TOTAL AMOUNT', margin + 16, bannerY + 21);
-  doc.setFontSize(15);
-  doc.text(fmtRs(q.finalTotalAmount), pageW - margin - 16, bannerY + 22, {
-    align: 'right',
-  });
+  doc.setFontSize(13);
+  doc.text('FINAL TOTAL AMOUNT', margin + 18, bannerY + 25.5);
+  doc.setFontSize(17);
+  doc.text(fmtRs(finalTotal), pageW - margin - 18, bannerY + 26.5, { align: 'right' });
 
   // ── SIGNATURES ──
-  const sigY = bannerY + 60;
-  doc.setTextColor(71, 85, 105);
+  const sigY = bannerY + 66;
+  doc.setTextColor(...mutedText);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.text('Customer Signature', margin, sigY);
-  doc.line(margin, sigY + 22, margin + 110, sigY + 22);
+  doc.setFontSize(7.5);
+  doc.text('CUSTOMER SIGNATURE', margin, sigY);
+  doc.setDrawColor(180, 192, 208);
+  doc.line(margin, sigY + 28, margin + 135, sigY + 28);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
+  doc.setFontSize(7.5);
   doc.text(
     'This is a computer-generated quotation. All amounts are in INR.',
     pageW / 2,
@@ -362,9 +436,9 @@ export async function downloadQuotationPdf(q: QuotationModel): Promise<void> {
   );
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.text('Authorized Signature', pageW - margin, sigY, { align: 'right' });
-  doc.line(pageW - margin - 110, sigY + 22, pageW - margin, sigY + 22);
+  doc.setFontSize(7.5);
+  doc.text('AUTHORIZED SIGNATURE', pageW - margin, sigY, { align: 'right' });
+  doc.line(pageW - margin - 135, sigY + 28, pageW - margin, sigY + 28);
 
   const safeName = (q.customerName || 'quotation').replace(/[^a-z0-9_-]/gi, '_');
   const safePlot = (q.plotNumber || 'plot').replace(/[^a-z0-9_-]/gi, '_');

@@ -45,12 +45,13 @@ export const env = {
   },
   collections: {
     users: (raw.VITE_USERS_COLLECTION ?? '').trim() || 'Oasis_users',
+    quotations: (raw.VITE_QUOTATIONS_COLLECTION ?? '').trim() || 'quotations_Oasis',
   },
   employeeGroups: parseList(raw.VITE_EMPLOYEE_GROUPS),
   defaults: {
     bookingAmount: raw.VITE_DEFAULT_BOOKING_AMOUNT ?? '51000',
     stampDutyPercent: raw.VITE_DEFAULT_STAMP_DUTY_PERCENT ?? '6',
-    legalFees: raw.VITE_DEFAULT_LEGAL_FEES ?? '5600',
-    maintenance: raw.VITE_DEFAULT_MAINTENANCE ?? '2000',
+    legalFees: raw.VITE_DEFAULT_LEGAL_FEES ?? '15000',
+    maintenance: raw.VITE_DEFAULT_MAINTENANCE ?? '13500',
   },
 } as const;

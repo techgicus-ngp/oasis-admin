@@ -21,6 +21,7 @@ interface ImportMetaEnv {
   readonly VITE_SYSTEM_TAGLINE: string;
   readonly VITE_LOGO_PATH: string;
   readonly VITE_USERS_COLLECTION: string;
+  readonly VITE_QUOTATIONS_COLLECTION: string;
   readonly VITE_EMPLOYEE_GROUPS: string;
   readonly VITE_DEFAULT_BOOKING_AMOUNT: string;
   readonly VITE_DEFAULT_STAMP_DUTY_PERCENT: string;

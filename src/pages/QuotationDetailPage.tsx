@@ -17,14 +17,18 @@ import { quotationService } from '../services/quotationService';
 import { downloadQuotationPdf } from '../services/quotationPdf';
 import {
   type QuotationModel,
+  getQuotationAdminTotal,
+  getQuotationDownPaymentPercent,
+  getQuotationFinalTotal,
   getQuotationPayByDaysDate,
   getQuotationPayByMonthsDate,
+  getQuotationStampRegDscTotal,
 } from '../types/models';
 import {
-  formatDateFull,
   formatDateMedium,
   formatINR,
   formatNum0,
+  formatNum2,
   fromDateInputValue,
   toDateInputValue,
 } from '../utils/formatters';
@@ -68,6 +72,10 @@ export const QuotationDetailPage: React.FC = () => {
   const isAdmin = user?.role === 'admin';
   const canEditBooking = user?.role === 'admin' || user?.role === 'accountant';
   const canConvert = canEditBooking && Boolean(user) && quotation.status === 'quotation';
+  const stampRegDscTotal = getQuotationStampRegDscTotal(quotation);
+  const adminChargesTotal = getQuotationAdminTotal(quotation);
+  const finalTotalAmount = getQuotationFinalTotal(quotation);
+  const downPaymentPct = getQuotationDownPaymentPercent(quotation);
 
   const statusColor =
     quotation.status === 'booked'
@@ -166,32 +174,44 @@ export const QuotationDetailPage: React.FC = () => {
 
       <div className="max-w-4xl mx-auto p-4 space-y-4">
         {/* Header Card */}
-        <div className="rounded-2xl bg-gradient-to-br from-[#1565C0] to-[#1976D2] p-5 text-white flex items-center justify-between gap-4">
+        <div className="rounded-2xl bg-white p-5 shadow-sm border-b-2 border-[#B5945B] flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <img
               src={env.branding.logoPath}
               alt={env.branding.companyName}
-              className="w-13 h-13 rounded-lg object-contain bg-white"
+              className="w-14 h-14 object-contain"
             />
-            <div>
-              <h2 className="text-lg font-bold tracking-wide">
-                {quotation.projectName ? quotation.projectName.toUpperCase() : 'REAL ESTATE'}
+            <div className="border-l border-slate-200 pl-4">
+              <p className="text-[10px] font-bold tracking-[2px] uppercase text-[#B5945B]">
+                Plot Price Quotation
+              </p>
+              <h2 className="text-xl font-extrabold tracking-wide text-[#0D3B8E]">
+                {quotation.projectName
+                  ? quotation.projectName.toUpperCase()
+                  : env.branding.companyName.toUpperCase()}
               </h2>
-              <p className="text-xs text-white/75">Real Estate Quotation</p>
             </div>
           </div>
-          <div className="text-right">
-            <span className="inline-block px-3 py-1 rounded-full bg-white/20 text-[11px] font-bold tracking-widest">
-              QUOTATION
-            </span>
-            <p className="text-xs text-white/80 mt-1.5">
-              {formatDateFull(quotation.quotationDate)}
+          <div className="text-right space-y-0.5">
+            <p className="text-xs font-bold tracking-[3px] text-slate-600 uppercase">
+              Quotation
             </p>
-            {quotation.id && (
-              <p className="text-[10px] text-white/50">
-                Ref: {quotation.id.slice(0, 8).toUpperCase()}
-              </p>
-            )}
+            <p className="text-xs text-slate-500">
+              Date:{' '}
+              <span className="font-bold text-slate-800">
+                {formatDateMedium(quotation.quotationDate)}
+              </span>
+            </p>
+            <p className="text-xs text-slate-500">
+              Ref No.:{' '}
+              <span className="font-bold text-slate-800">
+                {quotation.id ? quotation.id.slice(0, 8).toUpperCase() : 'DRAFT'}
+              </span>
+            </p>
+            <p className="text-xs text-slate-500">
+              Plot No.:{' '}
+              <span className="font-bold text-slate-800">{quotation.plotNumber || '—'}</span>
+            </p>
           </div>
         </div>
 
@@ -253,24 +273,29 @@ export const QuotationDetailPage: React.FC = () => {
         {/* Customer & Project */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <InfoBox
-            title="Customer"
+            title="Customer Details"
+            headerColor="#1565C0"
             icon={<User className="w-4 h-4" />}
             rows={[
               ['Name', quotation.customerName],
               ['Mobile', quotation.mobileNumber],
+              ['Email', quotation.customerEmail ?? ''],
               ['Address', quotation.address],
             ]}
           />
           <InfoBox
-            title="Project"
+            title="Project Details"
+            headerColor="#0D3B8E"
             icon={<Home className="w-4 h-4" />}
             rows={[
               ['Project', quotation.projectName],
               ['Plot No.', quotation.plotNumber],
+              ['Plot Size', `${formatNum2(quotation.plotSize)} sq ft`],
+              ['Dimensions', quotation.dimensions ?? ''],
+              ['Facing', quotation.facing ?? ''],
+              ['Rate', `Rs. ${formatNum0(quotation.ratePerSqFt)} / sq ft`],
+              ['Prepared by', quotation.createdByName],
               ...(quotation.khNo ? [['KH. No.', quotation.khNo] as [string, string]] : []),
-              ['Plot Size', `${formatNum0(quotation.plotSize)} sq ft`],
-              ['Rate', `${formatINR(quotation.ratePerSqFt)}/sq ft`],
-              ['By', quotation.createdByName],
             ]}
           />
         </div>
@@ -287,51 +312,134 @@ export const QuotationDetailPage: React.FC = () => {
           />
         </div>
 
-        {/* Amount Breakdown */}
-        <AmountSection
-          title="Plot Amount"
-          rows={[
-            { label: 'Total Plot Amount', value: quotation.totalPlotAmount, highlight: true },
-            { label: 'Booking Amount', value: quotation.bookingAmount },
-            { label: 'Down Payment', value: quotation.downPayment },
-            { label: 'Loan Amount (Auto)', value: quotation.loanAmount, auto: true },
-          ]}
-        />
+        {/* Two-column Quotation Breakdown matching PDF */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-7 space-y-4">
+            <AmountSection
+              title="1. Plot Amount"
+              rows={[
+                {
+                  label: 'Total Plot Amount',
+                  sub: `${formatNum2(quotation.plotSize)} sq ft × Rs. ${formatNum0(quotation.ratePerSqFt)}`,
+                  value: quotation.totalPlotAmount,
+                },
+                { label: 'Booking Amount', value: quotation.bookingAmount, alt: true },
+                {
+                  label: `Down Payment (${downPaymentPct}%)`,
+                  value: quotation.downPayment,
+                },
+                { label: 'Loan Amount', value: quotation.loanAmount, alt: true },
+              ]}
+            />
 
-        <AmountSection
-          title="Stamp Duty & Registration"
-          rows={[
-            {
-              label: `Stamp Duty (${quotation.stampDutyPercent.toFixed(0)}%)`,
-              value: quotation.stampDutyAmount,
-            },
-            { label: 'Registration', value: quotation.registrationAmount },
-            { label: 'DSC', value: quotation.dsc },
-            {
-              label: 'Sub Total',
-              value:
-                quotation.stampDutyAmount + quotation.registrationAmount + quotation.dsc,
-              highlight: true,
-            },
-          ]}
-        />
+            <AmountSection
+              title="2. Stamp Duty & Registration"
+              rows={[
+                {
+                  label: `Stamp Duty (${quotation.stampDutyPercent.toFixed(0)}%)`,
+                  value: quotation.stampDutyAmount,
+                },
+                { label: 'Registration', value: quotation.registrationAmount, alt: true },
+                { label: 'DSC', value: quotation.dsc },
+                {
+                  label: 'Stamp + Reg + DSC Total',
+                  value: stampRegDscTotal,
+                  totalBar: true,
+                },
+              ]}
+            />
 
-        <AmountSection
-          title="Administrative Charges"
-          rows={[
-            { label: 'Legal Fees', value: quotation.legalFees },
-            { label: 'Maintenance', value: quotation.maintenance },
-            { label: 'Admin Total', value: quotation.adminTotal, highlight: true, auto: true },
-          ]}
-        />
+            <AmountSection
+              title="3. Administrative Charges"
+              rows={[
+                { label: 'Legal Fees', value: quotation.legalFees },
+                { label: 'Maintenance', value: quotation.maintenance, alt: true },
+                { label: 'Admin Total', value: adminChargesTotal, totalBar: true },
+              ]}
+            />
+          </div>
+
+          <div className="lg:col-span-5 space-y-4">
+            {/* Payment Summary */}
+            <div className="rounded-2xl overflow-hidden border border-[#B7DFBA] bg-[#EEF8EF] shadow-sm">
+              <div className="bg-[#2E7D32] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white">
+                Payment Summary
+              </div>
+              <div className="p-4 space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Plot Amount</span>
+                  <span className="font-bold text-slate-900">
+                    {formatINR(quotation.totalPlotAmount)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Stamp + Reg + DSC</span>
+                  <span className="font-bold text-slate-900">
+                    {formatINR(stampRegDscTotal)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Admin Charges</span>
+                  <span className="font-bold text-slate-900">
+                    {formatINR(adminChargesTotal)}
+                  </span>
+                </div>
+              </div>
+              <div className="bg-[#2E7D32] px-4 py-3 flex items-center justify-between text-white text-xs font-bold">
+                <span>GRAND TOTAL</span>
+                <span className="text-sm">{formatINR(finalTotalAmount)}</span>
+              </div>
+            </div>
+
+            {/* Loan Breakdown */}
+            <div className="rounded-2xl overflow-hidden border border-[#FFE0B2] bg-[#FFF8EB] shadow-sm">
+              <div className="bg-[#F57C00] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white">
+                Loan Breakdown
+              </div>
+              <div className="p-4 space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Total Plot Amount</span>
+                  <span className="font-bold text-slate-900">
+                    {formatINR(quotation.totalPlotAmount)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">- Booking Amount</span>
+                  <span className="font-bold text-slate-900">
+                    {formatINR(quotation.bookingAmount)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">- Down Payment ({downPaymentPct}%)</span>
+                  <span className="font-bold text-slate-900">
+                    {formatINR(quotation.downPayment)}
+                  </span>
+                </div>
+              </div>
+              <div className="bg-[#F57C00] px-4 py-3 flex items-center justify-between text-white text-xs font-bold">
+                <span>= Loan Amount</span>
+                <span className="text-sm">{formatINR(quotation.loanAmount)}</span>
+              </div>
+            </div>
+
+            {/* Terms & Notes */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-1.5">
+              <p className="text-xs font-bold text-[#1565C0]">Terms & Notes</p>
+              <ul className="text-xs text-slate-500 space-y-1">
+                <li>• Quotation valid for 30 days.</li>
+                <li>• Prices subject to change.</li>
+                <li>• All charges are in INR (Rs.).</li>
+              </ul>
+            </div>
+          </div>
+        </div>
 
         {/* Grand Total */}
-        <div className="rounded-2xl bg-gradient-to-r from-[#0D47A1] to-[#1976D2] p-5 text-white shadow-lg flex items-center justify-between">
+        <div className="rounded-2xl bg-[#0D3B8E] p-5 text-white shadow-lg flex items-center justify-between">
           <div>
-            <p className="text-xs text-white/75 tracking-wider">FINAL TOTAL AMOUNT</p>
-            <p className="text-[11px] text-white/50 mt-0.5">All inclusive</p>
+            <p className="text-sm font-bold tracking-wider">FINAL TOTAL AMOUNT</p>
           </div>
-          <p className="text-2xl font-extrabold">{formatINR(quotation.finalTotalAmount)}</p>
+          <p className="text-2xl font-extrabold">{formatINR(finalTotalAmount)}</p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 print:hidden">
@@ -419,19 +527,25 @@ export const QuotationDetailPage: React.FC = () => {
 
 const InfoBox: React.FC<{
   title: string;
+  headerColor?: string;
   icon: React.ReactNode;
   rows: [string, string][];
-}> = ({ title, icon, rows }) => (
-  <div className="bg-white rounded-2xl p-4 shadow-sm">
-    <h3 className="text-xs font-bold text-[#1565C0] flex items-center gap-1.5 mb-3">
+}> = ({ title, headerColor = '#1565C0', icon, rows }) => (
+  <div className="bg-white rounded-2xl shadow-sm overflow-hidden border border-slate-200/80">
+    <div
+      className="px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5"
+      style={{ backgroundColor: headerColor }}
+    >
       {icon}
       <span>{title}</span>
-    </h3>
-    <div className="space-y-1.5">
+    </div>
+    <div className="p-4 space-y-1.5">
       {rows.map(([k, v]) => (
-        <div key={k} className="flex text-xs gap-2">
-          <span className="w-16 text-slate-400 shrink-0">{k}:</span>
-          <span className="font-semibold text-slate-800 break-words">{v || '—'}</span>
+        <div key={k} className="flex justify-between text-xs gap-3">
+          <span className="text-slate-400 shrink-0">{k}:</span>
+          <span className="font-semibold text-slate-800 text-right break-words">
+            {v || '—'}
+          </span>
         </div>
       ))}
     </div>
@@ -450,29 +564,45 @@ const DueChip: React.FC<{ label: string; date: string }> = ({ label, date }) => 
 
 const AmountSection: React.FC<{
   title: string;
-  rows: Array<{ label: string; value: number; highlight?: boolean; auto?: boolean }>;
+  rows: Array<{
+    label: string;
+    value: number;
+    sub?: string;
+    alt?: boolean;
+    totalBar?: boolean;
+    highlight?: boolean;
+    auto?: boolean;
+  }>;
 }> = ({ title, rows }) => (
-  <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
-    <div className="bg-[#E3F2FD] px-4 py-2.5 text-xs font-bold text-[#1565C0]">
-      {title}
+  <div className="bg-white rounded-2xl shadow-sm overflow-hidden border border-slate-200/80">
+    <div className="bg-[#1565C0] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white flex items-center justify-between">
+      <span>{title}</span>
+      <span className="text-[10px] text-white/80">Amount</span>
     </div>
     <div className="divide-y divide-slate-100">
       {rows.map((r) => (
         <div
           key={r.label}
           className={`px-4 py-2.5 flex items-center justify-between text-xs ${
-            r.highlight
-              ? 'bg-[#0D47A1]/5 text-[#0D47A1] font-bold'
-              : r.auto
-                ? 'bg-[#E8F5E9] text-[#2E7D32] font-semibold'
-                : 'text-slate-800'
+            r.totalBar
+              ? 'bg-[#0D3B8E] text-white font-bold'
+              : r.alt
+                ? 'bg-[#EEF5FD] text-slate-800'
+                : r.highlight
+                  ? 'bg-[#0D47A1]/5 text-[#0D47A1] font-bold'
+                  : r.auto
+                    ? 'bg-[#E8F5E9] text-[#2E7D32] font-semibold'
+                    : 'bg-white text-slate-800'
           }`}
         >
-          <span className="inline-flex items-center gap-1.5">
-            {r.auto && <Sparkles className="w-3.5 h-3.5 text-[#2E7D32]" />}
-            <span>{r.label}</span>
+          <span className="inline-flex flex-col">
+            <span className="inline-flex items-center gap-1.5">
+              {r.auto && <Sparkles className="w-3.5 h-3.5 text-[#2E7D32]" />}
+              <span className={r.sub ? 'font-semibold' : undefined}>{r.label}</span>
+            </span>
+            {r.sub && <span className="text-[10px] text-slate-400">{r.sub}</span>}
           </span>
-          <span className={r.highlight || r.auto ? 'font-bold' : 'font-medium'}>
+          <span className={r.totalBar || r.highlight || r.auto ? 'font-bold' : 'font-medium'}>
             {formatINR(r.value)}
           </span>
         </div>

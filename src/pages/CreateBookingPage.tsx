@@ -21,6 +21,8 @@ import {
   type QuotationModel,
   addDays,
   addMonths,
+  getQuotationAdminTotal,
+  getQuotationFinalTotal,
 } from '../types/models';
 import {
   formatDateMedium,
@@ -121,8 +123,8 @@ export const CreateBookingPage: React.FC = () => {
         loanAmount: fromQuotation.loanAmount,
         stampDutyAmount: fromQuotation.stampDutyAmount,
         registrationAmount: fromQuotation.registrationAmount,
-        adminTotal: fromQuotation.adminTotal,
-        finalTotalAmount: fromQuotation.finalTotalAmount,
+        adminTotal: getQuotationAdminTotal(fromQuotation),
+        finalTotalAmount: getQuotationFinalTotal(fromQuotation),
       };
     }
     const size = parseFloat(plotSize) || 0;
@@ -141,8 +143,9 @@ export const CreateBookingPage: React.FC = () => {
       registrationOverride !== null
         ? parseFloat(registrationOverride) || 0
         : autoRegistration(totalPlotAmount);
-    const adminTotal = stampDutyAmount + reg + dscAmt + legal + maint;
-    const finalTotalAmount = totalPlotAmount + adminTotal;
+    const stampRegDscTotal = stampDutyAmount + reg + dscAmt;
+    const adminTotal = legal + maint;
+    const finalTotalAmount = totalPlotAmount + stampRegDscTotal + adminTotal;
 
     return {
       totalPlotAmount,

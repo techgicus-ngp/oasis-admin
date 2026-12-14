@@ -13,7 +13,13 @@ import {
 } from 'firebase/firestore';
 import { env } from '../config/env';
 import { db } from '../firebase';
-import type { BookingModel, QuotationModel, UserModel } from '../types/models';
+import {
+  type BookingModel,
+  type QuotationModel,
+  type UserModel,
+  getQuotationAdminTotal,
+  getQuotationFinalTotal,
+} from '../types/models';
 import { bookingFromMap, bookingToMap } from './mappers';
 import { mapService } from './mapService';
 import { quotationService } from './quotationService';
@@ -60,9 +66,9 @@ class BookingService {
       dsc: quotation.dsc,
       legalFees: quotation.legalFees,
       maintenance: quotation.maintenance,
-      adminTotal: quotation.adminTotal,
+      adminTotal: getQuotationAdminTotal(quotation),
       corpusFund: quotation.corpusFund,
-      finalTotalAmount: quotation.finalTotalAmount,
+      finalTotalAmount: getQuotationFinalTotal(quotation),
       totalPaid: 0,
       bookingDate,
       payDaysDuration: quotation.payDaysDuration,

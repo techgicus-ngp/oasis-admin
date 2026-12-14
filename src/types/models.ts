@@ -62,15 +62,19 @@ export interface QuotationModel {
   id?: string;
   customerName: string;
   mobileNumber: string;
+  customerEmail?: string;
   address: string;
   projectName: string;
   plotNumber: string;
   khNo: string;
+  dimensions?: string;
+  facing?: string;
   plotSize: number;
   ratePerSqFt: number;
   totalPlotAmount: number;
   bookingAmount: number;
   downPayment: number;
+  downPaymentPercent?: number;
   loanAmount: number;
   stampDutyPercent: number;
   stampDutyAmount: number;
@@ -189,6 +193,39 @@ export function getQuotationPayByDaysDate(q: QuotationModel): Date {
 
 export function getQuotationPayByMonthsDate(q: QuotationModel): Date {
   return addMonths(q.quotationDate, q.payMonthsDuration);
+}
+
+export function getQuotationStampRegDscTotal(
+  q: Pick<QuotationModel, 'stampDutyAmount' | 'registrationAmount' | 'dsc'>,
+): number {
+  return q.stampDutyAmount + q.registrationAmount + q.dsc;
+}
+
+export function getQuotationAdminTotal(
+  q: Pick<QuotationModel, 'legalFees' | 'maintenance'>,
+): number {
+  return q.legalFees + q.maintenance;
+}
+
+export function getQuotationFinalTotal(
+  q: Pick<
+    QuotationModel,
+    'totalPlotAmount' | 'stampDutyAmount' | 'registrationAmount' | 'dsc' | 'legalFees' | 'maintenance'
+  >,
+): number {
+  return q.totalPlotAmount + getQuotationStampRegDscTotal(q) + getQuotationAdminTotal(q);
+}
+
+export function getQuotationDownPaymentPercent(
+  q: Pick<QuotationModel, 'downPaymentPercent' | 'downPayment' | 'bookingAmount' | 'totalPlotAmount'>,
+): number {
+  if (typeof q.downPaymentPercent === 'number' && q.downPaymentPercent > 0) {
+    return Math.round(q.downPaymentPercent);
+  }
+  if (q.totalPlotAmount > 0 && (q.downPayment > 0 || q.bookingAmount > 0)) {
+    return Math.round(((q.downPayment + q.bookingAmount) / q.totalPlotAmount) * 100);
+  }
+  return 20;
 }
 
 export function getBookingBalanceDue(b: BookingModel): number {

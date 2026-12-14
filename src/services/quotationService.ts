@@ -5,7 +5,6 @@ import {
   deleteDoc,
   doc,
   onSnapshot,
-  orderBy,
   query,
   updateDoc,
   where,
@@ -15,6 +14,8 @@ import { db } from '../firebase';
 import type { QuotationModel } from '../types/models';
 import { quotationFromMap, quotationToMap } from './mappers';
 
+const QUOTATIONS_COLLECTION = env.collections.quotations;
+
 function sortDesc(list: QuotationModel[]): QuotationModel[] {
   return [...list].sort(
     (a, b) => b.quotationDate.getTime() - a.quotationDate.getTime(),
@@ -23,39 +24,29 @@ function sortDesc(list: QuotationModel[]): QuotationModel[] {
 
 class QuotationService {
   async createQuotation(quotation: QuotationModel): Promise<string> {
-    const ref = await addDoc(collection(db, 'quotations'), quotationToMap(quotation));
+    const ref = await addDoc(
+      collection(db, QUOTATIONS_COLLECTION),
+      quotationToMap(quotation),
+    );
     return ref.id;
   }
 
   async updateQuotation(id: string, quotation: QuotationModel): Promise<void> {
-    await updateDoc(doc(db, 'quotations', id), quotationToMap(quotation));
+    await updateDoc(doc(db, QUOTATIONS_COLLECTION, id), quotationToMap(quotation));
   }
 
   async deleteQuotation(id: string): Promise<void> {
-    await deleteDoc(doc(db, 'quotations', id));
+    await deleteDoc(doc(db, QUOTATIONS_COLLECTION, id));
   }
 
   subscribeAllQuotations(
     cb: (list: QuotationModel[]) => void,
     onError?: (err: Error) => void,
   ): () => void {
-    const allowedIds = env.maps.ids;
-    if (allowedIds.length > 0) {
-      const q = query(
-        collection(db, 'quotations'),
-        where('siteId', 'in', allowedIds.slice(0, 10)),
-      );
-      return onSnapshot(
-        q,
-        (snap) => cb(sortDesc(snap.docs.map((d) => quotationFromMap(d.data(), d.id)))),
-        (err) => onError?.(err),
-      );
-    }
-
-    const q = query(collection(db, 'quotations'), orderBy('quotationDate', 'desc'));
+    const q = query(collection(db, QUOTATIONS_COLLECTION));
     return onSnapshot(
       q,
-      (snap) => cb(snap.docs.map((d) => quotationFromMap(d.data(), d.id))),
+      (snap) => cb(sortDesc(snap.docs.map((d) => quotationFromMap(d.data(), d.id)))),
       (err) => onError?.(err),
     );
   }
@@ -65,17 +56,13 @@ class QuotationService {
     cb: (list: QuotationModel[]) => void,
     onError?: (err: Error) => void,
   ): () => void {
-    const allowedSet = env.maps.ids.length > 0 ? new Set(env.maps.ids) : null;
-    const q = query(collection(db, 'quotations'), where('createdByUid', '==', uid));
+    const q = query(
+      collection(db, QUOTATIONS_COLLECTION),
+      where('createdByUid', '==', uid),
+    );
     return onSnapshot(
       q,
-      (snap) => {
-        let list = snap.docs.map((d) => quotationFromMap(d.data(), d.id));
-        if (allowedSet) {
-          list = list.filter((item) => allowedSet.has(item.siteId));
-        }
-        cb(sortDesc(list));
-      },
+      (snap) => cb(sortDesc(snap.docs.map((d) => quotationFromMap(d.data(), d.id)))),
       (err) => onError?.(err),
     );
   }
@@ -85,17 +72,13 @@ class QuotationService {
     cb: (list: QuotationModel[]) => void,
     onError?: (err: Error) => void,
   ): () => void {
-    const allowedSet = env.maps.ids.length > 0 ? new Set(env.maps.ids) : null;
-    const effective = allowedSet
-      ? siteIds.filter((id) => allowedSet.has(id))
-      : siteIds;
-    if (effective.length === 0) {
+    if (siteIds.length === 0) {
       cb([]);
       return () => {};
     }
     const q = query(
-      collection(db, 'quotations'),
-      where('siteId', 'in', effective.slice(0, 10)),
+      collection(db, QUOTATIONS_COLLECTION),
+      where('siteId', 'in', siteIds.slice(0, 10)),
     );
     return onSnapshot(
       q,
@@ -108,7 +91,7 @@ class QuotationService {
     id: string,
     params: { status: string; paymentDate?: Date | null },
   ): Promise<void> {
-    await updateDoc(doc(db, 'quotations', id), {
+    await updateDoc(doc(db, QUOTATIONS_COLLECTION, id), {
       status: params.status,
       paymentDate: params.paymentDate ? Timestamp.fromDate(params.paymentDate) : null,
     });

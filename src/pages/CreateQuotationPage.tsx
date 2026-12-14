@@ -57,6 +57,7 @@ export const CreateQuotationPage: React.FC = () => {
 
   const [customerName, setCustomerName] = useState(existing?.customerName ?? '');
   const [mobileNumber, setMobileNumber] = useState(existing?.mobileNumber ?? '');
+  const [customerEmail, setCustomerEmail] = useState(existing?.customerEmail ?? '');
   const [address, setAddress] = useState(existing?.address ?? '');
   const [projectName, setProjectName] = useState(
     existing?.projectName ?? state?.prefilledMapName ?? '',
@@ -65,6 +66,10 @@ export const CreateQuotationPage: React.FC = () => {
     existing?.plotNumber ?? prefilledPlot?.plotNo ?? '',
   );
   const [khNo, setKhNo] = useState(existing?.khNo ?? '');
+  const [dimensions, setDimensions] = useState(
+    existing?.dimensions ?? prefilledPlot?.dimensions ?? '',
+  );
+  const [facing, setFacing] = useState(existing?.facing ?? prefilledPlot?.facing ?? '');
   const [plotSize, setPlotSize] = useState(
     existing ? String(existing.plotSize) : prefilledPlot ? prefilledPlot.areaSqFt.toFixed(0) : '',
   );
@@ -75,6 +80,9 @@ export const CreateQuotationPage: React.FC = () => {
     existing ? String(existing.bookingAmount) : env.defaults.bookingAmount,
   );
   const [downPaymentOption, setDownPaymentOption] = useState<'10%' | '20%'>(() => {
+    if (existing?.downPaymentPercent) {
+      return existing.downPaymentPercent <= 12 ? '10%' : '20%';
+    }
     if (existing && existing.downPayment > 0 && existing.totalPlotAmount > 0) {
       const pct = Math.round(
         ((existing.downPayment + existing.bookingAmount) / existing.totalPlotAmount) * 100,
@@ -116,15 +124,21 @@ export const CreateQuotationPage: React.FC = () => {
     const maint = parseFloat(maintenance) || 0;
 
     const totalPlotAmount = size * rate;
-    const pct = downPaymentOption === '10%' ? 0.1 : 0.2;
+    const pctNum = downPaymentOption === '10%' ? 10 : 20;
+    const pct = pctNum / 100;
     const autoDown = totalPlotAmount > 0 ? Math.max(0, totalPlotAmount * pct - booking) : 0;
     const downPayment =
       manualDownPayment !== null ? parseFloat(manualDownPayment) || 0 : autoDown;
+    const downPaymentPercent =
+      manualDownPayment !== null && totalPlotAmount > 0
+        ? Math.round(((downPayment + booking) / totalPlotAmount) * 100)
+        : pctNum;
     const loanAmount = Math.max(0, totalPlotAmount - booking - downPayment);
     const stampDutyAmount = (totalPlotAmount * sdPct) / 100;
     const registrationAmount = autoRegistration(totalPlotAmount);
-    const adminTotal = stampDutyAmount + registrationAmount + dscAmt + legal + maint;
-    const finalTotalAmount = totalPlotAmount + adminTotal;
+    const stampRegDscTotal = stampDutyAmount + registrationAmount + dscAmt;
+    const adminTotal = legal + maint;
+    const finalTotalAmount = totalPlotAmount + stampRegDscTotal + adminTotal;
 
     return {
       size,
@@ -136,9 +150,11 @@ export const CreateQuotationPage: React.FC = () => {
       maint,
       totalPlotAmount,
       downPayment,
+      downPaymentPercent,
       loanAmount,
       stampDutyAmount,
       registrationAmount,
+      stampRegDscTotal,
       adminTotal,
       finalTotalAmount,
     };
@@ -170,6 +186,8 @@ export const CreateQuotationPage: React.FC = () => {
         setPlotNumber(res.plot.plotNo);
         setPlotSize(res.plot.areaSqFt.toFixed(0));
         setProjectName(res.mapName);
+        setDimensions(res.plot.dimensions || '');
+        setFacing(res.plot.facing || '');
       }
     } catch (err) {
       showToast(`Error searching plot: ${err instanceof Error ? err.message : err}`, 'error');
@@ -185,6 +203,8 @@ export const CreateQuotationPage: React.FC = () => {
     setPlotNumber('');
     setPlotSize('');
     setProjectName('');
+    setDimensions('');
+    setFacing('');
     setPlotNotFound(false);
     setManualDownPayment(null);
   };
@@ -207,15 +227,19 @@ export const CreateQuotationPage: React.FC = () => {
         id: existing?.id,
         customerName: customerName.trim(),
         mobileNumber: mobileNumber.trim(),
+        customerEmail: customerEmail.trim(),
         address: address.trim(),
         projectName: projectName.trim(),
         plotNumber: plotNumber.trim(),
         khNo: khNo.trim(),
+        dimensions: dimensions.trim(),
+        facing: facing.trim(),
         plotSize: calc.size,
         ratePerSqFt: calc.rate,
         totalPlotAmount: calc.totalPlotAmount,
         bookingAmount: calc.booking,
         downPayment: calc.downPayment,
+        downPaymentPercent: calc.downPaymentPercent,
         loanAmount: calc.loanAmount,
         stampDutyPercent: calc.sdPct,
         stampDutyAmount: calc.stampDutyAmount,
@@ -291,13 +315,17 @@ export const CreateQuotationPage: React.FC = () => {
               {formatINR(calc.finalTotalAmount)}
             </p>
           </div>
-          <div className="flex gap-6 text-right">
+          <div className="flex flex-wrap gap-5 text-right">
             <div>
               <p className="text-[11px] text-white/70">Plot Amount</p>
               <p className="text-sm font-bold">{formatINR(calc.totalPlotAmount)}</p>
             </div>
             <div>
-              <p className="text-[11px] text-white/70">Admin + Reg</p>
+              <p className="text-[11px] text-white/70">Stamp + Reg + DSC</p>
+              <p className="text-sm font-bold">{formatINR(calc.stampRegDscTotal)}</p>
+            </div>
+            <div>
+              <p className="text-[11px] text-white/70">Admin Charges</p>
               <p className="text-sm font-bold">{formatINR(calc.adminTotal)}</p>
             </div>
             <div>
@@ -368,7 +396,7 @@ export const CreateQuotationPage: React.FC = () => {
 
         {/* Customer Details */}
         <SectionCard title="Customer Details" icon={<User className="w-4 h-4" />}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <InputField
               label="Customer Name *"
               required
@@ -380,6 +408,12 @@ export const CreateQuotationPage: React.FC = () => {
               type="tel"
               value={mobileNumber}
               onChange={setMobileNumber}
+            />
+            <InputField
+              label="Email"
+              type="email"
+              value={customerEmail}
+              onChange={setCustomerEmail}
             />
           </div>
           <div>
@@ -408,18 +442,42 @@ export const CreateQuotationPage: React.FC = () => {
               value={plotNumber}
               onChange={setPlotNumber}
             />
-            <InputField label="KH. No." value={khNo} onChange={setKhNo} />
+            <InputField label="Dimensions (e.g. 7.7m x 13.8m)" value={dimensions} onChange={setDimensions} />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">
-              Quotation Date
-            </label>
-            <input
-              type="date"
-              value={toDateInputValue(quotationDate)}
-              onChange={(e) => setQuotationDate(fromDateInputValue(e.target.value))}
-              className="w-full sm:w-64 px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-sm outline-none focus:border-[#1565C0]"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">Facing</label>
+              <input
+                type="text"
+                list="quotation-facing-options"
+                value={facing}
+                onChange={(e) => setFacing(e.target.value)}
+                placeholder="e.g. North"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-sm outline-none focus:border-[#1565C0]"
+              />
+              <datalist id="quotation-facing-options">
+                <option value="North" />
+                <option value="South" />
+                <option value="East" />
+                <option value="West" />
+                <option value="North-East" />
+                <option value="North-West" />
+                <option value="South-East" />
+                <option value="South-West" />
+              </datalist>
+            </div>
+            <InputField label="KH. No. (Optional)" value={khNo} onChange={setKhNo} />
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                Quotation Date
+              </label>
+              <input
+                type="date"
+                value={toDateInputValue(quotationDate)}
+                onChange={(e) => setQuotationDate(fromDateInputValue(e.target.value))}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-sm outline-none focus:border-[#1565C0]"
+              />
+            </div>
           </div>
         </SectionCard>
 
@@ -560,6 +618,7 @@ export const CreateQuotationPage: React.FC = () => {
             />
             <InputField label="DSC (₹)" type="number" value={dsc} onChange={setDsc} />
           </div>
+          <ReadOnlyValue label="Stamp + Reg + DSC Total" value={calc.stampRegDscTotal} />
         </SectionCard>
 
         {/* Administrative Charges */}
@@ -578,7 +637,7 @@ export const CreateQuotationPage: React.FC = () => {
               onChange={setMaintenance}
             />
           </div>
-          <ReadOnlyValue label="Admin Total (Auto)" value={calc.adminTotal} />
+          <ReadOnlyValue label="Admin Total (Legal + Maintenance)" value={calc.adminTotal} />
         </SectionCard>
 
         <button
